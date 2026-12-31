@@ -1,498 +1,214 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
 using System.IO;
-using System.Net;
-using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace wib
 {
     public partial class MainForm : Form
     {
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// DEFAULT VARIABLES FOR EXECUTION
-        ////////////////////////////////////////////////////
-            readonly String CurrentAppPath       = Directory.GetCurrentDirectory();
-            readonly String DownloadPath         = Directory.GetCurrentDirectory() + "\\__Output";
-            String OutputFileNameWithDate        = null;
-            String CurrentFileStringMsg          = null;
-            bool isRunAborted                    = false;
-            BackgroundWorker bgworker            = null;
-            Color CurrentTextColor               = Color.Black;
-            readonly ImageDownloader IMObject    = new ImageDownloader();
-            readonly Color CurrentTextColorError = Color.Red;
-            readonly Color CurrentTextColorInfo  = Color.DarkSlateBlue;
-            readonly Color CurrentTextColorOk    = Color.DarkGreen;
-            int CurrentImageCount                = 0;
-            bool SubLinkSearchBool               = false;
-            String CurrentSearchURL              = null;
-            bool SearchDoneVar                   = false;
-            List<string> searchlinkarray       = null;
-            List<string> imagelinkarray        = null;
-            bool doOnlyHiRes                   = false;
+        // Images are always saved next to the executable, no matter from where it has been started
+        readonly string downloadPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "__Output");
+        readonly string version = typeof(MainForm).Assembly.GetName().Version.ToString(2);
+        CancellationTokenSource cancellation = null;
 
         ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// BACKGROUND PROCESS FOR EXECUTION
-        ////////////////////////////////////////////////////
-            void bgw_DoWork(object sender, DoWorkEventArgs e)
-                {
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Execute if not Pending
-                ///////////////////////////////////////////////////
-                 if (!bgworker.CancellationPending)
-                    {
-                        ///////////////////////////////////////////////////
-                        ///////////////////////////////////////////////////
-                        /// If not searched, search...
-                        ///////////////////////////////////////////////////
-                        if (!SearchDoneVar)
-                            {
-                                    string tmpsearchurlwithoutend;
-                                    if (CurrentSearchURL.IndexOf("/", 9) == -1)
-                                    {
-                                        tmpsearchurlwithoutend = CurrentSearchURL;
-                                    }
-                                    else
-                                    {
-                                        tmpsearchurlwithoutend = CurrentSearchURL.Substring(0, CurrentSearchURL.IndexOf("/", 9));
-                                    }
-
-                                ///////////////////////////////////////////////////
-                                ///////////////////////////////////////////////////
-                                /// Create Image Array without Subsites
-                                ///////////////////////////////////////////////////
-                                    if (!SubLinkSearchBool) {
-                                        IMObject.getHtmlUrlAsString(CurrentSearchURL);
-                                            if (!IMObject.getContext())
-                                            {
-                                                IMObject.ResetVars();
-                                                CurrentFileStringMsg = "Failed to load URL!";
-                                                CurrentTextColor = CurrentTextColorError;
-                                                bgworker.ReportProgress(0, 0);
-                                            }
-                                            else
-                                            {
-                                                imagelinkarray = IMObject.getImageLinks(tmpsearchurlwithoutend);
-                                            }
-                                     }
-
-                                ///////////////////////////////////////////////////
-                                ///////////////////////////////////////////////////
-                                /// Create Image Array with Subsites
-                                ///////////////////////////////////////////////////
-                                    if (SubLinkSearchBool) {
-                                        IMObject.getHtmlUrlAsString(CurrentSearchURL);
-                                            if (!IMObject.getContext())
-                                            {
-                                                IMObject.ResetVars();
-                                                CurrentFileStringMsg = "Failed to load URL!";
-                                                CurrentTextColor = CurrentTextColorError;
-                                                bgworker.ReportProgress(0, 0);
-                                            }
-                                            else
-                                            {
-                                                searchlinkarray = IMObject.getSiteLinks(CurrentSearchURL, tmpsearchurlwithoutend);
-                                                IMObject.ResetVars();
-
-                                                ///////////////////////////////////////////////////
-                                                ///////////////////////////////////////////////////
-                                                /// Image Links From All Sites
-                                                ///////////////////////////////////////////////////
-                                                    int CurrentLinkPosition = 0;
-                                                    while(CurrentLinkPosition < searchlinkarray.Count && !isRunAborted)
-                                                    {
-                                                        if (bgworker.CancellationPending) { break; }
-                                                        IMObject.getHtmlUrlAsString(searchlinkarray[CurrentLinkPosition].ToString());
-                                                            if(!IMObject.getContext())
-                                                            {
-                                                                IMObject.ResetVars();
-                                                                CurrentFileStringMsg = "Failed to load Page: " + searchlinkarray[CurrentLinkPosition].ToString();
-                                                                CurrentTextColor = CurrentTextColorError;
-                                                                bgworker.ReportProgress(0, 0);
-                                                            } else {
-                                                                CurrentFileStringMsg = "Found: " + searchlinkarray[CurrentLinkPosition].ToString();
-                                                                CurrentTextColor = CurrentTextColorOk;
-                                                                bgworker.ReportProgress(0, 0);
-                                                                imagelinkarray.AddRange(IMObject.getImageLinks(tmpsearchurlwithoutend));        
-                                                            }
-                                                
-                                                        IMObject.ResetVars();
-                                                        CurrentLinkPosition = CurrentLinkPosition + 1;
-                                                    }
-                                            }
-                                        }
-
-                            ///////////////////////////////////////////////////
-                            ///////////////////////////////////////////////////
-                            /// Last Steps
-                            ///////////////////////////////////////////////////
-                                CurrentFileStringMsg = "Linklist fetched successfully with "+ imagelinkarray.Count.ToString() + " Images Found!";
-                                CurrentTextColor = CurrentTextColorOk;
-                                bgworker.ReportProgress(0, 0);
-                                IMObject.ResetVars();
-                                SearchDoneVar = true;
-                            }
-
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Download Images Loop From ArrayList
-                    ///////////////////////////////////////////////////
-                        while (CurrentImageCount < imagelinkarray.Count && !isRunAborted)
-                            {
-                                ///////////////////////////////////////////////////
-                                ///////////////////////////////////////////////////
-                                /// Break If Requested
-                                //////////////////////////////////////////////////////////////////////////////////////////////////
-                                    if (bgworker.CancellationPending) { break; }
-
-                                ///////////////////////////////////////////////////
-                                ///////////////////////////////////////////////////
-                                /// Download Image From URL
-                                ///////////////////////////////////////////////////                                
-                                        if (!IMObject.downloadAnImage(DownloadPath + "\\" + CurrentImageCount + " " + OutputFileNameWithDate, imagelinkarray[CurrentImageCount].ToString(), doOnlyHiRes))
-                                        {
-                                            IMObject.ResetVars();
-                                            CurrentFileStringMsg = CurrentImageCount + ": Image Failed! : " + imagelinkarray[CurrentImageCount].ToString();
-                                            CurrentTextColor = CurrentTextColorError;
-                                            CurrentImageCount += 1;
-                                            bgworker.ReportProgress(0, 0);
-                                        }
-                                        else
-                                        {
-                                            IMObject.ResetVars();
-                                            CurrentFileStringMsg = CurrentImageCount + ": Image Downloaded";
-                                            CurrentTextColor = CurrentTextColorOk;
-                                            CurrentImageCount += 1;
-                                            bgworker.ReportProgress(0, 0);
-                                        }
-                            }
-                    }
-
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Stop the Worker
-                ///////////////////////////////////////////////////
-                    if (bgworker.CancellationPending) { isRunAborted = true; e.Cancel = true; }
-            }
-
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// WORKER - PROGRESS HAS CHANGE
-        ////////////////////////////////////////////////////
-            void bgw_ProgressChanged(object sender, ProgressChangedEventArgs e)
-            {
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Enable Stop Button On Start of Process
-                ///////////////////////////////////////////////////
-                    stop_button.Enabled = true;
-
-                if (isRunAborted)
-                    {
-                        ///////////////////////////////////////////////////
-                        ///////////////////////////////////////////////////
-                        /// Has been stopped by user
-                        /////////////////////////////////////////////////// 
-                            AddTextToRTB(status_textbox, "\n\nOperation stopped by User!\n\n\n", CurrentTextColorError);
-                            stop_button.Enabled = true;
-                            start_button.Enabled = true;
-                    }   else {
-                        ///////////////////////////////////////////////////
-                        ///////////////////////////////////////////////////
-                        /// Refresh Text on Download OK
-                        ///////////////////////////////////////////////////
-                            AddTextToRTB(status_textbox, CurrentFileStringMsg + "!\n", CurrentTextColor);
-                    }
-            }
-
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// Stop the Execution as User
-        ////////////////////////////////////////////////////
-            private void button2_Click(object sender, EventArgs e)
-            {
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Set the Form Elements on Stop
-                ///////////////////////////////////////////////////
-                    stop_button.Enabled = false;
-                    start_button.Enabled = false;
-                    text_url.ReadOnly = false;
-                    radio_nosub.Enabled = true;
-                    radio_yessub.Enabled = true;
-                    checkBox1.Enabled = true;
-
-                ///////////////////////////////////////////////////
-                /// Stop Background Worker
-                    bgworker.CancelAsync();
-            }
-
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// Process Finished
-        ////////////////////////////////////////////////////
-            private void bwAsync_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
-            {
-                if (!isRunAborted)
-                {
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Display Message that Process is Finished
-                    ///////////////////////////////////////////////////
-                        AddTextToRTB(status_textbox, "\n\nAll Done\n\n\n\n", CurrentTextColorOk);
-
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Set the Form Elements after Execution Complete
-                    /////////////////////////////////////////////////// 
-                        text_url.ReadOnly = false;
-                        radio_nosub.Enabled = true;
-                        radio_yessub.Enabled = true;
-                        stop_button.Enabled = false;
-                        start_button.Enabled = true;
-                        checkBox1.Enabled = true;
-                }
-
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Activate Start Button On Finish of Execution
-                /////////////////////////////////////////////////// 
-                    start_button.Enabled = true;
-            }
-
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// Check if URL is OK
-        ////////////////////////////////////////////////////
-            public bool CheckURLFunc(string url)
-            {
-                var request = HttpWebRequest.Create(url);
-                request.Method = "HEAD";
-                using (var response = request.GetResponse() as HttpWebResponse)
-                {
-                    if (response != null)
-                    {
-                        return true;
-                    } else
-                    {
-                        return false;
-                    }
-                }
-            }
-
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// Start the Process and check URL
-        ////////////////////////////////////////////////////
-        private void button1_Click(object sender, EventArgs e)
-            {
-                //if (CheckURLFunc(text_url.Text))
-                if (true)
-                    {
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Setup Form Elements at Start
-                    ///////////////////////////////////////////////////
-                        radio_nosub.Enabled = false;
-                        radio_yessub.Enabled = false;
-                        text_url.ReadOnly = true;
-                        stop_button.Enabled = false;
-                        start_button.Enabled = false;
-                        checkBox1.Enabled = false;
-
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Display Settings and Change Vars
-                    ///////////////////////////////////////////////////
-                        CurrentSearchURL = text_url.Text;
-                        AddTextToRTB(status_textbox, "Search URL: " + CurrentSearchURL + "\n", CurrentTextColorInfo);
-                        if (radio_yessub.Checked)
-                        {
-                            SubLinkSearchBool = true;
-                            AddTextToRTB(status_textbox, " Sublinks will be searched for images!\n", CurrentTextColorInfo);
-                        } else
-                        {
-                            SubLinkSearchBool = false;
-                            AddTextToRTB(status_textbox, " Sublink search disabled!\n", CurrentTextColorInfo);
-                        }
-                        AddTextToRTB(status_textbox, "Please wait while fetching linklist...\n", CurrentTextColorInfo);
-
-                        if (checkBox1.Checked) {
-                            doOnlyHiRes = true;
-                        } else {
-                            doOnlyHiRes = false;
-                        } 
-
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Prepare DateTime Output Folder Var
-                    /////////////////////////////////////////////////// 
-                        DateTime datetvar = DateTime.Now;
-                        String[] tmpformatvar = { "d", "D", "f", "F", "g", "G"};
-                        OutputFileNameWithDate = datetvar.ToString(tmpformatvar[5], DateTimeFormatInfo.InvariantInfo);
-                        OutputFileNameWithDate = OutputFileNameWithDate.Replace("/", "-");
-                        OutputFileNameWithDate = OutputFileNameWithDate.Replace(":", "-");
-
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Add Background Worker Events for Execution
-                    ///////////////////////////////////////////////////
-                        bgworker = null;
-                        bgworker = new BackgroundWorker();
-                        bgworker.DoWork -= new DoWorkEventHandler(bgw_DoWork);
-                        bgworker.DoWork += new DoWorkEventHandler(bgw_DoWork);
-                        bgworker.ProgressChanged -= new ProgressChangedEventHandler(bgw_ProgressChanged);
-                        bgworker.ProgressChanged += new ProgressChangedEventHandler(bgw_ProgressChanged);
-                        bgworker.RunWorkerCompleted -= new RunWorkerCompletedEventHandler(bwAsync_RunWorkerCompleted);
-                        bgworker.RunWorkerCompleted += new RunWorkerCompletedEventHandler(bwAsync_RunWorkerCompleted);
-                        bgworker.WorkerReportsProgress = true;
-                        bgworker.WorkerSupportsCancellation = true;
-                        isRunAborted = false;
-                        CurrentImageCount = 0;
-                        SearchDoneVar = false;
-                        searchlinkarray = null;
-                        imagelinkarray = null;
-                        searchlinkarray = new List<string>();
-                        imagelinkarray = new List<string>();
-
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Start the Background Worker at Start
-                    /////////////////////////////////////////////////// 
-                        bgworker.RunWorkerAsync();
-                }
-                else
-                {
-                    ///////////////////////////////////////////////////
-                    ///////////////////////////////////////////////////
-                    /// Link not available
-                    ///////////////////////////////////////////////////
-                        AddTextToRTB(status_textbox, "The URL is invalid!\n", CurrentTextColorError);
-                }
-            }
-
-
-        ///////////////////////////////////////////////////////
-        ///////////////////////////////////////////////////////
-        /// Check Write Permissions in Executable Folder
-        ///////////////////////////////////////////////////////
-            private Boolean checkWritingAcces()
-            {
-                try {
-                    using (FileStream fs = File.Create(
-                        Path.Combine(
-                            CurrentAppPath,
-                            Path.GetRandomFileName()), 1, FileOptions.DeleteOnClose)) { }
-                    String TmpDirPath = Path.Combine(
-                            CurrentAppPath,
-                            Path.GetRandomFileName() );
-                    Directory.CreateDirectory(TmpDirPath);
-                    if (!Directory.Exists(TmpDirPath)) { return false;}
-                    else {Directory.Delete(TmpDirPath); }
-                    return true;
-                }
-                catch {return false;}
-            }
-
-        ////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////
-        /// RichTextBox Append Colored Text
-        ////////////////////////////////////////////////////
-            private void AddTextToRTB(RichTextBox richtb, string textstring, Color ColorVariable)
-            {
-                if (textstring != null) {
-                    int pos = richtb.TextLength;
-                    richtb.AppendText(textstring);
-                    richtb.Select(pos, textstring.Length);
-                    richtb.SelectionColor = ColorVariable;
-                    richtb.Select();
-                    richtb.DeselectAll(); }
-            }
-
-        ///////////////////////////////////////////////////////
-        ///////////////////////////////////////////////////////
         /// Construction of the Main Form
-        ///////////////////////////////////////////////////////
-            public MainForm()
+        ////////////////////////////////////////////////////
+        public MainForm()
+        {
+            InitializeComponent();
+            label_version.Text = "Version " + version + "  ·  Open source software by";
+            toggle_hires.Text = "HiRes only (at least " + ImageDownloader.HiResMinWidth + " px wide)";
+            if (!CheckWriteAccess())
             {
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Initialize Components for Form
-                ///////////////////////////////////////////////////         
-                    InitializeComponent();
-
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Check Writing Access for Downloads
-                ///////////////////////////////////////////////////
-                    if (!checkWritingAcces()) {
-                            MessageBox.Show("No write access!\nPlease restart as administrator or move Executable...");
-                            Environment.Exit(0);}
-
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Create Image Dir If Not Exists in Exe Folder
-                /////////////////////////////////////////////////// 
-                    if (!Directory.Exists(DownloadPath))  {
-                            Directory.CreateDirectory(DownloadPath);
-                            AddTextToRTB(status_textbox, "Image Directory has been created!\n", CurrentTextColorInfo);  }
-
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// Disable Stop Button on Start
-                ///////////////////////////////////////////////////      
-                    stop_button.Enabled = false;
-
-                ///////////////////////////////////////////////////
-                ///////////////////////////////////////////////////
-                /// SSL Preconfig
-                ///////////////////////////////////////////////////      
-                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls
-                                    | SecurityProtocolType.Tls11
-                                    | SecurityProtocolType.Tls12
-                                    | SecurityProtocolType.Ssl3;
-        }
-
-        ///////////////////////////////////////////////////////
-        ///////////////////////////////////////////////////////
-        /// Go To Website If Clicked On Link (Open Browser)
-        ///////////////////////////////////////////////////////
-        private void label2_Click(object sender, EventArgs e)
-        {
-            System.Diagnostics.Process.Start("http:/bugfish.eu");
-        }
-
-        private void MainForm_Load(object sender, EventArgs e)
-        {
-
-        }
-
-        private void label7_Click(object sender, EventArgs e)
-        {
-            System.Diagnostics.Process.Start("https://bugfish.eu");
-        }
-
-        private void button_openfolder_Click(object sender, EventArgs e)
-        {
-            if (Directory.Exists(DownloadPath))
-            {
-                Process.Start("explorer.exe", DownloadPath);
+                MessageBox.Show("There is no write access to this folder:\n" + AppDomain.CurrentDomain.BaseDirectory
+                    + "\n\nPlease move the program to another folder or start it as administrator.",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Environment.Exit(0);
             }
-            else
+            AddToLog("Enter the address of a website and press Start.", LogKind.Info);
+            AddToLog("Images are saved in: " + downloadPath, LogKind.Info);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Theme.UseDarkTitleBar(this);
+            Theme.UseDarkScrollBars(status_textbox);
+            Theme.SetHint(text_url, "https://example.com/gallery");
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!e.Cancel && cancellation != null) { cancellation.Cancel(); }
+        }
+
+        ////////////////////////////////////////////////////
+        /// Create the output folder and check if it is writable
+        ////////////////////////////////////////////////////
+        bool CheckWriteAccess()
+        {
+            try
             {
-                MessageBox.Show(
-                    "The folder does not exist:\n" + DownloadPath,
-                    "Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error
-                );
+                Directory.CreateDirectory(downloadPath);
+                string testFile = Path.Combine(downloadPath, Path.GetRandomFileName());
+                using (File.Create(testFile, 1, FileOptions.DeleteOnClose)) { }
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
+        ////////////////////////////////////////////////////
+        /// Start the download
+        ////////////////////////////////////////////////////
+        async void start_button_Click(object sender, EventArgs e)
+        {
+            Uri url;
+            if (!ImageDownloader.TryParseUrl(text_url.Text, out url))
+            {
+                label_status.Text = "Please enter a valid website address";
+                AddToLog(text_url.Text.Trim().Length == 0 ? "Please enter a website address first."
+                    : "This is not a valid website address: " + text_url.Text.Trim(), LogKind.Error);
+                text_url.Focus();
+                text_url.SelectAll();
+                return;
+            }
+
+            text_url.Text = url.OriginalString;
+            AddToLog("", LogKind.Info);
+            AddToLog("Searching " + url + (toggle_sublinks.Checked ? " and its sublinks" : ""), LogKind.Info);
+            label_status.Text = "Loading website...";
+            label_counter.Text = "";
+
+            cancellation = new CancellationTokenSource();
+            SetRunning(true);
+            try
+            {
+                // Progress runs ShowProgress in the window thread, in the same order as reported
+                ImageDownloader downloader = new ImageDownloader(url, toggle_sublinks.Checked, toggle_hires.Checked,
+                    downloadPath, version, new Progress<DownloadProgress>(ShowProgress), cancellation.Token);
+                DownloadSummary summary = await Task.Run(() => downloader.Run());
+                ShowSummary(summary);
+            }
+            catch (Exception ex)
+            {
+                label_status.Text = "Stopped because of an unexpected error";
+                AddToLog("Unexpected error: " + ex.Message, LogKind.Error);
+            }
+            finally
+            {
+                cancellation.Dispose();
+                cancellation = null;
+                SetRunning(false);
+            }
+        }
+
+        ////////////////////////////////////////////////////
+        /// Stop the download
+        ////////////////////////////////////////////////////
+        void stop_button_Click(object sender, EventArgs e)
+        {
+            if (cancellation == null) { return; }
+            stop_button.Enabled = false;
+            label_status.Text = "Stopping...";
+            cancellation.Cancel();
+        }
+
+        void SetRunning(bool running)
+        {
+            bool hadFocus = start_button.Focused || stop_button.Focused;
+            text_url.ReadOnly = running;
+            text_url.ForeColor = running ? Theme.TextMuted : Theme.Text;
+            toggle_sublinks.Enabled = !running;
+            toggle_hires.Enabled = !running;
+            start_button.Enabled = !running;
+            stop_button.Enabled = running;
+            if (running) { progress_bar.Value = 0; }
+            progress_bar.Busy = running;
+            if (hadFocus) { (running ? stop_button : start_button).Focus(); }
+        }
+
+        ////////////////////////////////////////////////////
+        /// Display progress and result
+        ////////////////////////////////////////////////////
+        void ShowProgress(DownloadProgress progress)
+        {
+            if (IsDisposed) { return; }
+            AddToLog(progress.Message, progress.Kind);
+            if (cancellation == null || cancellation.IsCancellationRequested) { return; }
+
+            progress_bar.Busy = progress.Total == 0;
+            progress_bar.Value = progress.Total == 0 ? 0 : (double)progress.Done / progress.Total;
+            label_status.Text = progress.Phase == DownloadPhase.Searching ? "Searching sublinks..." : "Downloading images...";
+            label_counter.Text = progress.Total == 0 ? "" : progress.Done + " / " + progress.Total;
+        }
+
+        void ShowSummary(DownloadSummary summary)
+        {
+            if (IsDisposed) { return; }
+            string counts = summary.Saved + " saved";
+            if (summary.Skipped > 0) { counts += ", " + summary.Skipped + " skipped"; }
+            if (summary.Failed > 0) { counts += ", " + summary.Failed + " failed"; }
+
+            string result;
+            LogKind kind;
+            if (summary.Cancelled) { result = "Stopped: " + counts; kind = LogKind.Warning; }
+            else if (!summary.PageLoaded) { result = "The website could not be loaded"; kind = LogKind.Error; }
+            else if (summary.Found == 0) { result = "No images found"; kind = LogKind.Warning; }
+            else { result = "Finished: " + counts; kind = summary.Saved > 0 ? LogKind.Success : LogKind.Warning; }
+
+            label_status.Text = result;
+            label_counter.Text = "";
+            AddToLog(result, kind);
+        }
+
+        void AddToLog(string text, LogKind kind)
+        {
+            Color color = Theme.Info;
+            if (kind == LogKind.Success) { color = Theme.Success; }
+            else if (kind == LogKind.Warning) { color = Theme.Warning; }
+            else if (kind == LogKind.Error) { color = Theme.Error; }
+
+            status_textbox.Select(status_textbox.TextLength, 0);
+            status_textbox.SelectionColor = color;
+            status_textbox.AppendText((status_textbox.TextLength == 0 ? "" : "\n") + text);
+            status_textbox.ScrollToCaret();
+        }
+
+        ////////////////////////////////////////////////////
+        /// Other events of the window
+        ////////////////////////////////////////////////////
+        void text_url_Enter(object sender, EventArgs e) { url_card.BorderColor = Theme.Accent; }
+
+        void text_url_Leave(object sender, EventArgs e) { url_card.BorderColor = Theme.Border; }
+
+        void url_card_Click(object sender, EventArgs e) { text_url.Focus(); }
+
+        void link_website_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) { Open("https://bugfish.eu"); }
+
+        void button_openfolder_Click(object sender, EventArgs e)
+        {
+            try { Directory.CreateDirectory(downloadPath); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show("The folder could not be created:\n" + downloadPath, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            Open(downloadPath);
+        }
+
+        void Open(string target)
+        {
+            try { using (Process.Start(target)) { } }
+            catch (Exception ex) when (ex is Win32Exception || ex is FileNotFoundException)
+            {
+                MessageBox.Show("Could not open:\n" + target, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

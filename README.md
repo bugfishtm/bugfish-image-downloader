@@ -18,7 +18,7 @@ Welcome to Bugfish Image Downloader, a versatile software tool designed for down
 
 ### System Requirements
 
-To run Bugfish Image Downloader, you need a Windows operating system with .NET Framework 4.5 installed. The software is designed to run without the need for installation, and it does not write or utilize any registry keys. All folders and files are created in the same location as the executable file.
+To run Bugfish Image Downloader, you need a Windows operating system with .NET Framework 4.8 installed. The software is designed to run without the need for installation, and it does not write or utilize any registry keys. All folders and files are created in the same location as the executable file.
 
 ## 📖 Documentation
 
